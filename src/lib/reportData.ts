@@ -1,22 +1,30 @@
 import { supabase } from './supabase'
-import { getCycleForDate, getCycleDates, dowLabel, shortDate } from './cycle'
-import { NURSING_ALL } from './departments'
-import { ReportData, ReportDay } from '@/types'
-import { parseISO, format } from 'date-fns'
+import { getCycleForDate, getCycleDates, dowLabel, parseLocalNoon } from './cycle'
+import { ReportData, ReportDay, FacilityDepartment } from '@/types'
+import { format } from 'date-fns'
 
-export async function buildReportData(facilityId: string): Promise<ReportData> {
-  const { cycleStart, cycleEnd, dayNum } = getCycleForDate(new Date())
+// reportDate ('yyyy-MM-dd') is the focus day. The compiled cycle is the one that
+// contains it, and currentDay highlights it. Defaults to today when omitted.
+export async function buildReportData(facilityId: string, reportDate?: string): Promise<ReportData> {
+  const focus = reportDate ? parseLocalNoon(reportDate) : new Date()
+  const { cycleStart, cycleEnd, dayNum } = getCycleForDate(focus)
   const dates = getCycleDates(cycleStart)
 
   const cycleStartStr = format(cycleStart, 'yyyy-MM-dd')
   const cycleEndStr = format(cycleEnd, 'yyyy-MM-dd')
 
-  // Fetch facility
+  // Fetch facility (no passcode — never needed for the report)
   const { data: facility } = await supabase
     .from('facilities')
-    .select('*')
+    .select('id, name, cms_id, slug, email_contacts, active, ppd_red_threshold')
     .eq('id', facilityId)
     .single()
+
+  // Fetch per-facility department config (category / included / absorb_into)
+  const { data: departments } = await supabase
+    .from('facility_departments')
+    .select('*')
+    .eq('facility_id', facilityId)
 
   // Fetch all empeon rows for this cycle
   const { data: empeonRows } = await supabase
@@ -73,10 +81,11 @@ export async function buildReportData(facilityId: string): Promise<ReportData> {
   }))
 
   return {
-    facility,
+    facility: facility as unknown as ReportData['facility'],
     cycleStart: cycleStartStr,
     cycleEnd: cycleEndStr,
     currentDay: dayNum,
     days,
+    departments: (departments ?? []) as FacilityDepartment[],
   }
 }
