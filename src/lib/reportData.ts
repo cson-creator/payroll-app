@@ -13,7 +13,7 @@ export async function buildReportData(facilityId: string, reportDate: string): P
 
   // Fetch facility and included departments in parallel
   const [{ data: facility }, { data: includedDepts }] = await Promise.all([
-    supabase.from('facilities').select('*').eq('id', facilityId).single(),
+    supabase.from('facilities').select('id, name, cms_id, slug, email_contacts, active').eq('id', facilityId).single(),
     supabase.from('facility_departments').select('cc2_name').eq('facility_id', facilityId).eq('included', true),
   ])
 
@@ -58,7 +58,7 @@ export async function buildReportData(facilityId: string, reportDate: string): P
   }))
 
   return {
-    facility,
+    facility: facility as unknown as ReportData['facility'],
     cycleStart: cycleStartStr,
     cycleEnd: cycleEndStr,
     currentDay: dayNum,

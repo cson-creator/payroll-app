@@ -89,9 +89,7 @@ export default function Home() {
   const reportRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    supabase.from('facilities').select('*').eq('active', true).then(({ data }) => {
-      if (data) setFacilities(data)
-    })
+    fetch('/api/facilities').then(r => r.json()).then(j => { if (j.facilities) setFacilities(j.facilities) })
   }, [])
 
   useEffect(() => {
@@ -115,13 +113,17 @@ export default function Home() {
     setHistoryDays([])
   }
 
-  function handleAuth() {
-    if (passcode === selectedFacility.passcode) {
-      setAuthed(true)
-      setAuthError('')
-    } else {
-      setAuthError('Incorrect passcode')
-    }
+  async function handleAuth() {
+    setAuthError('')
+    try {
+      const res = await fetch('/api/facility-auth', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ facilityId: selectedFacility.id, passcode }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (res.ok && json.ok) { setAuthed(true); setAuthError('') }
+      else setAuthError('Incorrect passcode')
+    } catch { setAuthError('Could not verify passcode') }
   }
 
   function handleDateChange(date: string) {

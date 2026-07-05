@@ -13,20 +13,29 @@ const C = {
 export default function AdminPage() {
   const [authed, setAuthed] = useState(false)
   const [pw, setPw] = useState('')
+  const [authErr, setAuthErr] = useState('')
   const [facilities, setFacilities] = useState<any[]>([])
   const [selected, setSelected] = useState<any>(null)
   const [depts, setDepts] = useState<any[]>([])
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
 
-  function handleAuth() {
-    if (pw === process.env.NEXT_PUBLIC_ADMIN_PASSCODE) setAuthed(true)
-    else setAuthed(false)
+  async function handleAuth() {
+    setAuthErr('')
+    try {
+      const res = await fetch('/api/admin-auth', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passcode: pw }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (res.ok && json.ok) setAuthed(true)
+      else setAuthErr('Incorrect passcode')
+    } catch { setAuthErr('Could not verify passcode') }
   }
 
   useEffect(() => {
     if (!authed) return
-    supabase.from('facilities').select('*').then(({ data }) => { if (data) setFacilities(data) })
+    fetch('/api/facilities').then(r => r.json()).then(j => { if (j.facilities) setFacilities(j.facilities) })
   }, [authed])
 
   useEffect(() => {
@@ -83,6 +92,7 @@ export default function AdminPage() {
           <label style={labelStyle}>Passcode</label>
           <input type="password" value={pw} onChange={e => setPw(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleAuth()} style={inputStyle} placeholder="Enter admin passcode" />
           <button onClick={handleAuth} style={{ ...btnPrimary, marginTop: 12, width: '100%' }}>Enter</button>
+          {authErr && <div style={{ color: '#A32D2D', fontSize: 12, marginTop: 10 }}>{authErr}</div>}
         </div>
       </div>
     </div>
@@ -119,8 +129,7 @@ export default function AdminPage() {
 
             <div style={card}>
               <div style={{ fontSize: 14, fontWeight: 500, color: C.text, marginBottom: 8 }}>Facility passcode</div>
-              <div style={{ fontSize: 13, color: C.textSoft }}>Current: <code style={{ background: C.bgStrip, padding: '2px 6px', borderRadius: 3, fontSize: 12 }}>{selected.passcode}</code></div>
-              <div style={{ fontSize: 11, color: C.textFaint, marginTop: 6 }}>To change, edit directly in Supabase → facilities table.</div>
+              <div style={{ fontSize: 12, color: C.textFaint }}>Passcodes are stored in Supabase and never sent to the browser. To view or change one, edit the <code style={{ background: C.bgStrip, padding: '2px 6px', borderRadius: 3, fontSize: 12 }}>passcode</code> column in Supabase → facilities table.</div>
             </div>
 
             <div style={card}>
