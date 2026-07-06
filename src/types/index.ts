@@ -4,8 +4,9 @@ export interface Facility {
   cms_id: string
   slug: string
   email_contacts: string[]
-  passcode: string
+  passcode?: string // verified server-side only; never selected into client/report data
   active: boolean
+  ppd_red_threshold: number | null // red PPD cutoff for this facility (default 3.5)
 }
 
 export interface FacilityDepartment {
@@ -14,6 +15,7 @@ export interface FacilityDepartment {
   cc1_group: string
   cc2_name: string
   included: boolean
+  absorb_into: string | null // tag whose line this tag's hours fold into; null = own row
 }
 
 export interface DailyEmpeon {
@@ -52,4 +54,5 @@ export interface ReportData {
   cycleEnd: string
   currentDay: number
   days: ReportDay[]
+  departments: FacilityDepartment[] // per-facility category/absorb/include config
 }

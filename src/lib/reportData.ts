@@ -1,35 +1,58 @@
 import { supabase } from './supabase'
-import { getCycleForDate, getCycleDates, dowLabel } from './cycle'
-import { ReportData, ReportDay } from '@/types'
+import { getCycleForDate, getCycleDates, dowLabel, parseLocalNoon } from './cycle'
+import { ReportData, ReportDay, FacilityDepartment } from '@/types'
 import { format } from 'date-fns'
 
-export async function buildReportData(facilityId: string, reportDate: string): Promise<ReportData> {
-  // getCycleForDate handles string dates safely as noon local time
-  const { cycleStart, cycleEnd, dayNum } = getCycleForDate(reportDate)
+// reportDate ('yyyy-MM-dd') is the focus day. The compiled cycle is the one that
+// contains it, and currentDay highlights it. Defaults to today when omitted.
+export async function buildReportData(facilityId: string, reportDate?: string): Promise<ReportData> {
+  const focus = reportDate ? parseLocalNoon(reportDate) : new Date()
+  const { cycleStart, cycleEnd, dayNum } = getCycleForDate(focus)
   const dates = getCycleDates(cycleStart)
 
   const cycleStartStr = format(cycleStart, 'yyyy-MM-dd')
   const cycleEndStr = format(cycleEnd, 'yyyy-MM-dd')
 
-  // Fetch facility and included departments in parallel
-  const [{ data: facility }, { data: includedDepts }] = await Promise.all([
-    supabase.from('facilities').select('id, name, cms_id, slug, email_contacts, active').eq('id', facilityId).single(),
-    supabase.from('facility_departments').select('cc2_name').eq('facility_id', facilityId).eq('included', true),
-  ])
+  // Fetch facility (no passcode — never needed for the report)
+  const { data: facility } = await supabase
+    .from('facilities')
+    .select('id, name, cms_id, slug, email_contacts, active, ppd_red_threshold')
+    .eq('id', facilityId)
+    .single()
 
-  const allowedDepts = new Set((includedDepts || []).map((d: any) => d.cc2_name))
+  // Fetch per-facility department config (category / included / absorb_into)
+  const { data: departments } = await supabase
+    .from('facility_departments')
+    .select('*')
+    .eq('facility_id', facilityId)
 
-  // Fetch cycle data in parallel
-  const [{ data: empeonRows }, { data: shiftkeyRows }, { data: censusRows }] = await Promise.all([
-    supabase.from('daily_empeon').select('*').eq('facility_id', facilityId).gte('date', cycleStartStr).lte('date', cycleEndStr),
-    supabase.from('daily_shiftkey').select('*').eq('facility_id', facilityId).gte('date', cycleStartStr).lte('date', cycleEndStr),
-    supabase.from('daily_census').select('*').eq('facility_id', facilityId).gte('date', cycleStartStr).lte('date', cycleEndStr),
-  ])
+  // Fetch all empeon rows for this cycle
+  const { data: empeonRows } = await supabase
+    .from('daily_empeon')
+    .select('*')
+    .eq('facility_id', facilityId)
+    .gte('date', cycleStartStr)
+    .lte('date', cycleEndStr)
 
-  // Index empeon by date — only included departments
+  // Fetch all shiftkey rows for this cycle
+  const { data: shiftkeyRows } = await supabase
+    .from('daily_shiftkey')
+    .select('*')
+    .eq('facility_id', facilityId)
+    .gte('date', cycleStartStr)
+    .lte('date', cycleEndStr)
+
+  // Fetch all census rows for this cycle
+  const { data: censusRows } = await supabase
+    .from('daily_census')
+    .select('*')
+    .eq('facility_id', facilityId)
+    .gte('date', cycleStartStr)
+    .lte('date', cycleEndStr)
+
+  // Index by date for fast lookup
   const empeonByDate: Record<string, Record<string, { reg: number; ot: number }>> = {}
   for (const row of (empeonRows || [])) {
-    if (!allowedDepts.has(row.cc2_name)) continue
     if (!empeonByDate[row.date]) empeonByDate[row.date] = {}
     empeonByDate[row.date][row.cc2_name] = {
       reg: Number(row.reg_hours),
@@ -63,5 +86,6 @@ export async function buildReportData(facilityId: string, reportDate: string): P
     cycleEnd: cycleEndStr,
     currentDay: dayNum,
     days,
+    departments: (departments ?? []) as FacilityDepartment[],
   }
 }

@@ -1,32 +1,58 @@
+// Department taxonomy + facility-config helpers.
+// Category membership is data (facility_departments), not code. These constants
+// define the canonical nursing structure and sensible defaults only.
+
+export const CATEGORIES = [
+  'Nursing',
+  'Rehab',
+  'Dietary',
+  'Housekeeping/Laundry',
+  'Maintenance',
+  'Administration',
+  'Activities',
+  'Social Service',
+] as const
+
+// Known department tags, grouped. This is the seed/default set — the authoritative
+// per-facility config lives in the facility_departments table (category, included,
+// absorb_into). New tags an admin adds are still respected at report time.
 export const ALL_DEPARTMENTS: { cc1_group: string; cc2_name: string }[] = [
+  // Nursing — licensed / med aide / aide
+  { cc1_group: 'Nursing', cc2_name: 'RN' },
+  { cc1_group: 'Nursing', cc2_name: 'LVN' },
+  { cc1_group: 'Nursing', cc2_name: 'CMT' },
+  { cc1_group: 'Nursing', cc2_name: 'CMA' },
+  { cc1_group: 'Nursing', cc2_name: 'QMA' },
+  { cc1_group: 'Nursing', cc2_name: 'CNA' },
+  // Nursing — administration (broken out; DON before ADON)
   { cc1_group: 'Nursing', cc2_name: 'DON' },
   { cc1_group: 'Nursing', cc2_name: 'ADON' },
   { cc1_group: 'Nursing', cc2_name: 'MDS' },
   { cc1_group: 'Nursing', cc2_name: 'Wound Nurse' },
   { cc1_group: 'Nursing', cc2_name: 'Corporate Nurse' },
+  { cc1_group: 'Nursing', cc2_name: 'Infection Control' },
   { cc1_group: 'Nursing', cc2_name: 'Staffing Coordinator CNA' },
   { cc1_group: 'Nursing', cc2_name: 'Staffing Coordinator LVN' },
-  { cc1_group: 'Nursing', cc2_name: 'Infection Control' },
-  { cc1_group: 'Nursing', cc2_name: 'RN' },
-  { cc1_group: 'Nursing', cc2_name: 'LVN' },
-  { cc1_group: 'Nursing', cc2_name: 'CMT' },
-  { cc1_group: 'Nursing', cc2_name: 'CNA' },
+  // Rehab
   { cc1_group: 'Rehab', cc2_name: 'Rehab Director' },
   { cc1_group: 'Rehab', cc2_name: 'Physical Therapist' },
   { cc1_group: 'Rehab', cc2_name: 'PTA' },
   { cc1_group: 'Rehab', cc2_name: 'Occupational Therapist' },
   { cc1_group: 'Rehab', cc2_name: 'COTA' },
   { cc1_group: 'Rehab', cc2_name: 'Speech Therapist' },
+  // Dietary
   { cc1_group: 'Dietary', cc2_name: 'Food Service Director' },
   { cc1_group: 'Dietary', cc2_name: 'Cook' },
   { cc1_group: 'Dietary', cc2_name: 'Dietary Aide' },
   { cc1_group: 'Dietary', cc2_name: 'Dietary' },
-  { cc1_group: 'Dietary', cc2_name: 'Assistant Dietary Manager' },
+  // Housekeeping/Laundry
   { cc1_group: 'Housekeeping/Laundry', cc2_name: 'Housekeeping/Laundry Director' },
   { cc1_group: 'Housekeeping/Laundry', cc2_name: 'Housekeeping' },
   { cc1_group: 'Housekeeping/Laundry', cc2_name: 'Laundry' },
+  // Maintenance
   { cc1_group: 'Maintenance', cc2_name: 'Maintenance Director' },
   { cc1_group: 'Maintenance', cc2_name: 'Maintenance' },
+  // Administration
   { cc1_group: 'Administration', cc2_name: 'Administrator' },
   { cc1_group: 'Administration', cc2_name: 'Assistant Administrator' },
   { cc1_group: 'Administration', cc2_name: 'Admissions' },
@@ -35,148 +61,130 @@ export const ALL_DEPARTMENTS: { cc1_group: string; cc2_name: string }[] = [
   { cc1_group: 'Administration', cc2_name: 'Business Office' },
   { cc1_group: 'Administration', cc2_name: 'Purchasing' },
   { cc1_group: 'Administration', cc2_name: 'Human Resources' },
-  { cc1_group: 'Administration', cc2_name: 'Receptionist' },
-  { cc1_group: 'Administration', cc2_name: 'Transportation' },
+  // Activities
   { cc1_group: 'Activities', cc2_name: 'Activity Director' },
   { cc1_group: 'Activities', cc2_name: 'Activities' },
+  // Social Service
   { cc1_group: 'Social Service', cc2_name: 'Social Services' },
 ]
 
+// ── Canonical nursing roles (drive the PPD line structure) ──────────────
 export const NURSING_LICENSED = ['RN', 'LVN']
-export const NURSING_MEDAIDES = ['CMT']
-export const NURSING_AIDES = ['CNA']
-export const NURSING_ADMIN = [
+export const NURSING_MEDAIDE  = ['CMT']
+export const NURSING_AIDE     = ['CNA']
+// Any Nursing-group tag that is not licensed/med-aide/aide is treated as nursing admin.
+export const NURSING_CORE = [...NURSING_LICENSED, ...NURSING_MEDAIDE, ...NURSING_AIDE]
+
+// Preferred display order for broken-out nursing admin rows (DON before ADON).
+// Unlisted admin tags fall to the end, alphabetically.
+export const NURSING_ADMIN_ORDER = [
   'DON', 'ADON', 'MDS', 'Wound Nurse', 'Corporate Nurse',
   'Staffing Coordinator CNA', 'Staffing Coordinator LVN', 'Infection Control',
 ]
-export const NURSING_ALL = [...NURSING_LICENSED, ...NURSING_MEDAIDES, ...NURSING_AIDES, ...NURSING_ADMIN]
 
+// Display label overrides: canonical tag → label shown on the report.
+export const DISPLAY_LABEL: Record<string, string> = {
+  CMT: 'CMA',
+}
+
+// Default absorb targets applied at report time when a dept has no explicit
+// absorb_into. Covers true synonyms so they fold in even before an admin acts.
+export const DEFAULT_ABSORB: Record<string, string> = {
+  CMA: 'CMT',
+  QMA: 'CMT',
+}
+
+// ShiftKey specialty → canonical nursing tag.
 export const SHIFTKEY_SPECIALTY_MAP: Record<string, string> = {
-  'RN': 'RN', 'LVN': 'LVN', 'LVN/LPN': 'LVN', 'LPN': 'LVN',
-  'CNA': 'CNA', 'CMT': 'CMT',
+  'RN': 'RN',
+  'LVN': 'LVN',
+  'LVN/LPN': 'LVN',
+  'LPN': 'LVN',
+  'CNA': 'CNA',
+  'CMT': 'CMT',
+  'CMA': 'CMT',
+  'QMA': 'CMT',
+  'CMA/CMT/QMA': 'CMT',
 }
 
-// ── Facility-specific report line item definitions ────────────────────────────
-// Drives both the nursing detail table and the cycle grid.
-// Order here is the display order on the report.
-
-export interface NursingLineItem {
-  key: string          // unique key for lookups
-  label: string        // display label
-  empeonNames: string[] // cc2_names that roll into this line
-  isSubtotal?: boolean
-  isTotal?: boolean
-  isAgency?: boolean
-  skNames?: string[]   // ShiftKey specialty names for agency rows
-  autoDON?: boolean    // if true, inject 8hrs on weekdays even if no Empeon data
+// Fallback category lookup for a tag not present in the facility config.
+const GROUP_BY_NAME: Record<string, string> = Object.fromEntries(
+  ALL_DEPARTMENTS.map(d => [d.cc2_name, d.cc1_group])
+)
+export function getGroup(cc2_name: string): string | null {
+  return GROUP_BY_NAME[cc2_name] ?? null
 }
 
-export interface AncillaryLineItem {
-  key: string
-  label: string
-  empeonNames: string[]
+export function displayLabel(cc2_name: string): string {
+  return DISPLAY_LABEL[cc2_name] ?? cc2_name
 }
 
-export interface FacilityReportConfig {
-  nursingLines: NursingLineItem[]
-  ancillaryLines: AncillaryLineItem[]
+// ── Facility config resolver ────────────────────────────────────────────
+// Turns a facility's department rows into attribution rules used at report time.
+// Tags absent from the config are treated as included, in their default category,
+// with the default absorb target — so newly-seen Empeon tags are never silently
+// dropped. Tags explicitly marked included=false are excluded entirely.
+export interface DeptRule {
+  cc1_group: string
+  included: boolean
+  absorb_into: string | null
+}
+export interface DeptResolver {
+  rule: (cc2_name: string) => DeptRule
+  // Final canonical tag a source tag's hours land on (follows absorb, then default).
+  target: (cc2_name: string) => string
+  // Whether this tag contributes any hours at all.
+  active: (cc2_name: string) => boolean
 }
 
-const CHANDLER_NURSING: NursingLineItem[] = [
-  { key: 'adon',       label: 'ADON',             empeonNames: ['ADON', 'Staffing Coordinator CNA'] },
-  { key: 'don',        label: 'DON',               empeonNames: ['DON'], autoDON: true },
-  { key: 'mds',        label: 'MDS',               empeonNames: ['MDS'] },
-  { key: 'woundNurse', label: 'Wound Nurse',        empeonNames: ['Wound Nurse'] },
-  { key: 'rn',         label: 'RN',                empeonNames: ['RN'] },
-  { key: 'lvn',        label: 'LVN',               empeonNames: ['LVN'] },
-  { key: 'rnlvnAg',    label: 'RN / LVN agency',   empeonNames: [], isAgency: true, skNames: ['RN', 'LVN'] },
-  { key: 'rnlvn',      label: 'RN / LVN combined', empeonNames: [], isSubtotal: true },
-  { key: 'cmt',        label: 'CMT',               empeonNames: ['CMT'] },
-  { key: 'cmtAg',      label: 'CMT agency',         empeonNames: [], isAgency: true, skNames: ['CMT'] },
-  { key: 'rnlvncmt',   label: 'RN / LVN / CMT',    empeonNames: [], isSubtotal: true },
-  { key: 'cna',        label: 'CNA',               empeonNames: ['CNA', 'Purchasing'] },
-  { key: 'cnaAg',      label: 'CNA agency',         empeonNames: [], isAgency: true, skNames: ['CNA'] },
-  { key: 'allNursing', label: 'All nursing',        empeonNames: [], isTotal: true },
-]
+export function buildResolver(
+  depts: { cc1_group: string; cc2_name: string; included: boolean; absorb_into: string | null }[]
+): DeptResolver {
+  const byName = new Map(depts.map(d => [d.cc2_name, d]))
 
-const BRIARCLIFF_NURSING: NursingLineItem[] = [
-  { key: 'adon',       label: 'ADON',                    empeonNames: ['ADON'] },
-  { key: 'don',        label: 'DON',                     empeonNames: ['DON'], autoDON: true },
-  { key: 'mds',        label: 'MDS',                     empeonNames: ['MDS'] },
-  { key: 'woundNurse', label: 'Wound Nurse',              empeonNames: ['Wound Nurse'] },
-  { key: 'staffCoord', label: 'Staffing Coordinator LVN', empeonNames: ['Staffing Coordinator LVN'] },
-  { key: 'infControl', label: 'Infection Control',        empeonNames: ['Infection Control'] },
-  { key: 'rn',         label: 'RN',                      empeonNames: ['RN'] },
-  { key: 'lvn',        label: 'LVN',                     empeonNames: ['LVN'] },
-  { key: 'rnlvnAg',    label: 'RN / LVN agency',         empeonNames: [], isAgency: true, skNames: ['RN', 'LVN'] },
-  { key: 'rnlvn',      label: 'RN / LVN combined',       empeonNames: [], isSubtotal: true },
-  { key: 'cmt',        label: 'CMT',                     empeonNames: ['CMT'] },
-  { key: 'cmtAg',      label: 'CMT agency',               empeonNames: [], isAgency: true, skNames: ['CMT'] },
-  { key: 'rnlvncmt',   label: 'RN / LVN / CMT',          empeonNames: [], isSubtotal: true },
-  { key: 'cna',        label: 'CNA',                     empeonNames: ['CNA', 'Purchasing'] },
-  { key: 'cnaAg',      label: 'CNA agency',               empeonNames: [], isAgency: true, skNames: ['CNA'] },
-  { key: 'allNursing', label: 'All nursing',              empeonNames: [], isTotal: true },
-]
+  const rule = (cc2_name: string): DeptRule => {
+    const row = byName.get(cc2_name)
+    if (row) {
+      return {
+        cc1_group: row.cc1_group,
+        included: row.included,
+        absorb_into: row.absorb_into ?? DEFAULT_ABSORB[cc2_name] ?? null,
+      }
+    }
+    // Unknown tag: default to included, best-guess category, default absorb.
+    return {
+      cc1_group: getGroup(cc2_name) ?? 'Administration',
+      included: true,
+      absorb_into: DEFAULT_ABSORB[cc2_name] ?? null,
+    }
+  }
 
-const CHANDLER_ANCILLARY: AncillaryLineItem[] = [
-  { key: 'activities',    label: 'Activities',         empeonNames: ['Activities', 'Activity Director'] },
-  { key: 'admin',         label: 'Administration',     empeonNames: ['Admissions', 'Marketing', 'Business Office Manager', 'Business Office', 'Human Resources'] },
-  { key: 'dietary',       label: 'Dietary',            empeonNames: ['Dietary', 'Food Service Director', 'Cook', 'Dietary Aide'] },
-  { key: 'hkLaundry',     label: 'Housekeeping/Laundry', empeonNames: ['Housekeeping', 'Housekeeping/Laundry Director'] },
-  { key: 'laundry',       label: 'Laundry',            empeonNames: ['Laundry'] },
-  { key: 'maintenance',   label: 'Maintenance',        empeonNames: ['Maintenance', 'Maintenance Director'] },
-  { key: 'rehab',         label: 'Rehab',              empeonNames: ['Rehab Director', 'Physical Therapist', 'PTA', 'Occupational Therapist', 'COTA', 'Speech Therapist'] },
-]
+  const active = (cc2_name: string) => rule(cc2_name).included
 
-const BRIARCLIFF_ANCILLARY: AncillaryLineItem[] = [
-  { key: 'activities',    label: 'Activities',         empeonNames: ['Activities', 'Activity Director'] },
-  { key: 'admin',         label: 'Administration',     empeonNames: ['Admissions', 'Marketing', 'Business Office', 'Human Resources'] },
-  { key: 'receptionist',  label: 'Receptionist',       empeonNames: ['Receptionist'] },
-  { key: 'transport',     label: 'Transportation',     empeonNames: ['Transportation'] },
-  { key: 'dietary',       label: 'Dietary',            empeonNames: ['Dietary', 'Food Service Director', 'Cook', 'Dietary Aide', 'Assistant Dietary Manager'] },
-  { key: 'hkLaundry',     label: 'Housekeeping/Laundry', empeonNames: ['Housekeeping', 'Housekeeping/Laundry Director'] },
-  { key: 'laundry',       label: 'Laundry',            empeonNames: ['Laundry'] },
-  { key: 'maintenance',   label: 'Maintenance',        empeonNames: ['Maintenance', 'Maintenance Director'] },
-  { key: 'rehab',         label: 'Rehab',              empeonNames: ['Rehab Director', 'Physical Therapist', 'PTA', 'Occupational Therapist', 'COTA', 'Speech Therapist'] },
-]
+  // Resolve absorb chains (A→B→C) with a cycle guard.
+  const target = (cc2_name: string): string => {
+    let cur = cc2_name
+    const seen = new Set<string>()
+    while (true) {
+      if (seen.has(cur)) return cur
+      seen.add(cur)
+      const r = rule(cur)
+      if (!r.absorb_into || r.absorb_into === cur) return cur
+      cur = r.absorb_into
+    }
+  }
 
-// Default fallback (Waco — update when Waco config is confirmed)
-const WACO_NURSING = CHANDLER_NURSING
-const WACO_ANCILLARY = CHANDLER_ANCILLARY
-
-export const FACILITY_CONFIGS: Record<string, FacilityReportConfig> = {
-  chandler:   { nursingLines: CHANDLER_NURSING,   ancillaryLines: CHANDLER_ANCILLARY },
-  briarcliff: { nursingLines: BRIARCLIFF_NURSING, ancillaryLines: BRIARCLIFF_ANCILLARY },
-  waco:       { nursingLines: WACO_NURSING,        ancillaryLines: WACO_ANCILLARY },
+  return { rule, target, active }
 }
 
-// Map facility DB name → config key
-export function getFacilityConfigKey(facilityName: string): string {
-  const n = facilityName.toLowerCase()
-  if (n.includes('chandler'))   return 'chandler'
-  if (n.includes('briarcliff')) return 'briarcliff'
-  if (n.includes('waco'))       return 'waco'
-  return 'chandler'
-}
-
-// cc2_name → cc1_group for ancillary grouping (used by getGroup in ReportPreview)
-export const CC2_GROUP_MAP: Record<string, string> = {
-  'DON':'Nursing','ADON':'Nursing','MDS':'Nursing','Wound Nurse':'Nursing',
-  'Corporate Nurse':'Nursing','Staffing Coordinator CNA':'Nursing',
-  'Staffing Coordinator LVN':'Nursing','Infection Control':'Nursing',
-  'RN':'Nursing','LVN':'Nursing','CMT':'Nursing','CNA':'Nursing','Purchasing':'Nursing',
-  'Rehab Director':'Rehab','Physical Therapist':'Rehab','PTA':'Rehab',
-  'Occupational Therapist':'Rehab','COTA':'Rehab','Speech Therapist':'Rehab',
-  'Food Service Director':'Dietary','Cook':'Dietary','Dietary Aide':'Dietary',
-  'Dietary':'Dietary','Assistant Dietary Manager':'Dietary',
-  'Housekeeping/Laundry Director':'Housekeeping/Laundry',
-  'Housekeeping':'Housekeeping/Laundry',
-  'Maintenance Director':'Maintenance','Maintenance':'Maintenance',
-  'Administrator':'Administration','Assistant Administrator':'Administration',
-  'Admissions':'Administration','Marketing':'Administration',
-  'Business Office Manager':'Administration','Business Office':'Administration',
-  'Human Resources':'Administration','Receptionist':'Administration',
-  'Transportation':'Administration',
-  'Activity Director':'Activities','Activities':'Activities',
-  'Social Services':'Social Service','Laundry':'Laundry',
+// Order a set of nursing-admin tag names by NURSING_ADMIN_ORDER, then alphabetically.
+export function orderAdminTags(tags: string[]): string[] {
+  return [...tags].sort((a, b) => {
+    const ia = NURSING_ADMIN_ORDER.indexOf(a)
+    const ib = NURSING_ADMIN_ORDER.indexOf(b)
+    if (ia !== -1 && ib !== -1) return ia - ib
+    if (ia !== -1) return -1
+    if (ib !== -1) return 1
+    return a.localeCompare(b)
+  })
 }

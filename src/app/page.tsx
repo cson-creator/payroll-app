@@ -223,30 +223,18 @@ export default function Home() {
     setLoadingReport(false)
   }
 
-  // ── Two-page PDF ─────────────────────────────────────
+  // ── Two-page landscape PDF (captures #page-1 and #page-2 separately) ──
   async function generatePDF(): Promise<string> {
-    const el = reportRef.current!
-    const marker = el.querySelector('#page-break-marker') as HTMLElement | null
-    const elRect = el.getBoundingClientRect()
-    const markerRect = marker?.getBoundingClientRect()
-    const canvas = await html2canvas(el, { scale: 2, useCORS: true, logging: false })
-    const scale = 2
-    const splitY = marker && markerRect
-      ? Math.round((markerRect.top - elRect.top) * scale)
-      : Math.round(canvas.height * 0.55)
-    const p1H = splitY
-    const p2H = canvas.height - splitY
-    const p1 = document.createElement('canvas')
-    p1.width = canvas.width; p1.height = p1H
-    p1.getContext('2d')!.drawImage(canvas, 0, 0, canvas.width, p1H, 0, 0, canvas.width, p1H)
-    const p2 = document.createElement('canvas')
-    p2.width = canvas.width; p2.height = p2H
-    p2.getContext('2d')!.drawImage(canvas, 0, splitY, canvas.width, p2H, 0, 0, canvas.width, p2H)
-    const pxW = canvas.width / scale
-    const pdf = new jsPDF({ orientation: 'portrait', unit: 'px', format: [pxW, p1H / scale] })
-    pdf.addImage(p1.toDataURL('image/png'), 'PNG', 0, 0, pxW, p1H / scale)
-    pdf.addPage([pxW, p2H / scale], 'portrait')
-    pdf.addImage(p2.toDataURL('image/png'), 'PNG', 0, 0, pxW, p2H / scale)
+    const pdf = new jsPDF({ orientation: 'landscape', unit: 'px', format: [1100, 850] })
+    const ids = ['page-1', 'page-2']
+    for (let i = 0; i < ids.length; i++) {
+      const el = document.getElementById(ids[i])
+      if (!el) continue
+      const canvas = await html2canvas(el, { scale: 2, useCORS: true, logging: false })
+      const img = canvas.toDataURL('image/png')
+      if (i > 0) pdf.addPage([1100, 850], 'landscape')
+      pdf.addImage(img, 'PNG', 0, 0, 1100, 850)
+    }
     return pdf.output('datauristring').split(',')[1]
   }
 
