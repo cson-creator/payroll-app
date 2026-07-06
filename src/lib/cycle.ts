@@ -4,6 +4,12 @@ import { addDays, differenceInDays, format, parseISO } from 'date-fns'
 // Use T12:00:00 (noon) to avoid UTC midnight timezone boundary issues
 const ANCHOR = parseISO('2026-05-17T12:00:00')
 
+// Parse a 'yyyy-MM-dd' string as noon local time (never UTC midnight).
+export function parseLocalNoon(dateStr: string): Date {
+  const [y, m, d] = dateStr.split('-').map(Number)
+  return new Date(y, m - 1, d, 12, 0, 0)
+}
+
 export function getCycleForDate(date?: Date | string): {
   cycleStart: Date
   cycleEnd: Date
