@@ -109,7 +109,7 @@ Admins edit these in `/admin` → "Active departments & mapping" (checkbox = inc
 
 **CMA / QMA / CMT:** These are the same medication-aide role under different source labels. `DEFAULT_ABSORB` folds `CMA` and `QMA` into `CMT` automatically (admin can override), and `SHIFTKEY_SPECIALTY_MAP` maps the ShiftKey `CMA/CMT/QMA` specialty variants to `CMT`. The **report displays this line as "CMA"** (`DISPLAY_LABEL`).
 
-**Schema note:** `absorb_into` was added via `alter table facility_departments add column if not exists absorb_into text;` (run in Supabase SQL Editor — no migration files in this repo).
+**Schema note:** `absorb_into` was added via `alter table facility_departments add column if not exists absorb_into text;` (run in Supabase SQL Editor — no migration files in this repo). The current mappings were seeded once with SQL (kept from the pre-DB hardcoded config): `Purchasing → CNA` (all facilities) and `Staffing Coordinator CNA → ADON` (Chandler/Waco). CMA/QMA → CMT is handled in code (`DEFAULT_ABSORB`), not the DB. Because mapping is applied **live at compile time**, changing it in Admin and re-compiling updates any cycle (past or present) with no data reprocessing.
 
 **[SUBJECT TO CHANGE]** Waco shares the default tag set. It needs its own confirmed staffing structure before Waco goes live.
 
@@ -144,6 +144,13 @@ ShiftKey files are uploaded using a **two-step flow**:
 **Wipe-before-insert:** The upload route deletes all existing `daily_shiftkey` rows for the selected dates before inserting new ones. This prevents stale data accumulation. Upsert alone is insufficient because a prior upload may have contained rows for different specialties that would otherwise persist alongside new data.
 
 **Facility validation:** The first row's `Facility` column is checked against the selected facility name. If the first word of the facility name doesn't appear in the ShiftKey facility string, the upload is rejected. This prevents uploading Briarcliff data to Chandler accidentally.
+
+---
+
+## Other Operator Tools
+
+- **Cycle history panel** (home page, "Cycle history · View & edit"): lists all 14 days of the active cycle with per-day census + upload status; census can be edited inline, and it refreshes after a census save.
+- **Clear day** (`/api/clear-day`): deletes `daily_empeon` + `daily_shiftkey` for a given facility+date (and `daily_census` too if requested) — for re-doing a botched upload.
 
 ---
 
@@ -201,34 +208,35 @@ Both pages are **landscape**, fixed size (1100×850px, `#page-1` / `#page-2` in 
 ## Data Flow Summary
 
 ```
-Operator uploads Empeon CSV
-  → /api/upload-empeon strips prefix, checks allowedDepts, stores to daily_empeon
-  → returns unknownPositions[] warning if any cc2_name not in facility_departments
+Operator picks the working date (defaults to yesterday) — drives Empeon upload,
+census, and the report focus day.
 
-Operator uploads ShiftKey XLS
-  → /api/shiftkey-dates parses file, returns available dates (no storage)
-  → Operator selects dates
-  → /api/upload-shiftkey deletes existing rows for those dates, inserts fresh rows
+Operator uploads Empeon CSV
+  → /api/upload-empeon strips the numeric prefix, upserts to daily_empeon,
+    returns unknownPositions[] for any cc2_name not in facility_departments (UI warns)
+
+Operator uploads ShiftKey XLS (two-step)
+  → /api/shiftkey-dates parses the file, returns available dates (no storage)
+  → operator selects which dates → /api/upload-shiftkey wipes + inserts those dates
 
 Operator saves census
-  → /api/save-census upserts daily_census
-  → If history panel is open, it refreshes automatically
+  → /api/save-census upserts daily_census (refreshes the history panel if open)
 
 Operator clicks Compile report
-  → /api/report-data receives facilityId + reportDate
-  → buildReportData: fetches facility, allowedDepts, empeon, shiftkey, census for cycle
-  → Returns ReportData object (14 days, each with empeon map, shiftkey map, census)
+  → /api/report-data (facilityId + reportDate)
+  → buildReportData: fetches facility, its facility_departments config, and
+    empeon/shiftkey/census for the cycle → ReportData (14 days + the config)
 
-ReportPreview renders the ReportData
-  → computeLineItems() runs per day using facility-specific NursingLineItem config
-  → DON auto-attribution applied for weekdays with no DON Empeon data
-  → All line items always rendered (zero or not, except nursing admin rows at zero)
+ReportPreview renders ReportData
+  → buildResolver(config) + computeDay() per day apply include / absorb / category live
+  → auto-DON fills 8h on weekdays with no DON hours
+  → landscape two-page layout; nursing-admin rows itemized (zero hidden on page 1)
 
 Operator clicks Generate PDF
-  → html2canvas captures full report div at 2x
-  → Canvas split at #page-break-marker position
-  → jsPDF creates two-page PDF
-  → Downloads to browser
+  → html2canvas captures #page-1 and #page-2 SEPARATELY at 2×
+  → jsPDF builds a two-page landscape PDF (1100×850) → downloads
+  (the on-screen preview is scaled to fit its box; that scale is removed during
+   capture so the export stays full resolution)
 ```
 
 ---
@@ -248,7 +256,7 @@ Operator clicks Generate PDF
 
 ## Tech Stack
 
-- **Framework:** Next.js 14 (App Router), TypeScript
+- **Framework:** Next.js 16 (App Router, Turbopack), TypeScript
 - **Database:** Supabase (Postgres)
 - **Hosting:** Vercel
 - **PDF:** jsPDF + html2canvas (client-side only — no server rendering)
