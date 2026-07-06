@@ -39,10 +39,13 @@ const C = {
   green: '#3B6D11',
   greenLight: '#EAF3DE',
   red: '#A32D2D',
+  amber: '#854F0B',
 }
+const ppdC = (v: number, red: number) => v >= red ? C.red : v >= 3.0 ? C.amber : C.blue
 
 export default function Home() {
   const [facilities, setFacilities] = useState<any[]>([])
+  const [dash, setDash] = useState<any[]>([])
   const [selectedFacility, setSelectedFacility] = useState<any>(null)
   const [passcode, setPasscode] = useState('')
   const [authed, setAuthed] = useState(false)
@@ -90,6 +93,7 @@ export default function Home() {
 
   useEffect(() => {
     fetch('/api/facilities').then(r => r.json()).then(j => { if (j.facilities) setFacilities(j.facilities) })
+    fetch('/api/dashboard').then(r => r.json()).then(j => { if (j.facilities) setDash(j.facilities) }).catch(() => {})
   }, [])
 
   useEffect(() => {
@@ -375,6 +379,48 @@ export default function Home() {
     )
   }
 
+  // ── Public dashboard card + sparkline ────────────────
+  function Sparkline({ series, red }: { series: (number | null)[]; red: number }) {
+    const w = 150, h = 34, pad = 3
+    const maxY = Math.max(4.2, red + 0.3)
+    const yFor = (v: number) => h - pad - (Math.min(v, maxY) / maxY) * (h - 2 * pad)
+    const pts = series.map((v, i) => v == null ? null : { x: pad + (i / 13) * (w - 2 * pad), y: v }).filter((p): p is { x: number; y: number } => p !== null)
+    const path = pts.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)},${yFor(p.y).toFixed(1)}`).join(' ')
+    return (
+      <svg width={w} height={h} style={{ display: 'block' }}>
+        <line x1={pad} y1={yFor(red)} x2={w - pad} y2={yFor(red)} stroke="#E7C9C9" strokeWidth="1" strokeDasharray="3 3" />
+        {pts.length > 1 && <path d={path} fill="none" stroke={C.blueAccent} strokeWidth="1.5" />}
+        {pts.map((p, i) => <circle key={i} cx={p.x} cy={yFor(p.y)} r="2" fill={ppdC(p.y, red)} />)}
+      </svg>
+    )
+  }
+
+  function DashCard({ f, selected, onOpen }: { f: any; selected: boolean; onOpen: () => void }) {
+    const red = f.red ?? 3.5
+    const avgColor = f.avg > 0 ? ppdC(f.avg, red) : C.textFaint
+    return (
+      <div onClick={onOpen} style={{ background: C.white, border: `1px solid ${selected ? C.blueAccent : C.borderMid}`, borderRadius: 10, padding: '14px 16px', cursor: 'pointer', boxShadow: selected ? `0 0 0 3px ${C.blueLight}` : 'none' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+          <div style={{ fontSize: 13, fontWeight: 600, color: C.text }}>{f.name}</div>
+          <div style={{ fontSize: 10, color: C.blue, background: C.blueLight, padding: '2px 7px', borderRadius: 3, fontWeight: 500, whiteSpace: 'nowrap' }}>Day {f.currentDay}/14</div>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 12, marginTop: 10 }}>
+          <div>
+            <div style={{ fontSize: 26, fontWeight: 600, fontFamily: "'IBM Plex Mono',monospace", lineHeight: 1, color: avgColor }}>{f.avg > 0 ? f.avg.toFixed(2) : '—'}</div>
+            <div style={{ fontSize: 9, color: C.textFaint, marginTop: 3, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Cycle avg PPD</div>
+          </div>
+          <div style={{ flex: 1 }}><Sparkline series={f.series} red={red} /></div>
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, paddingTop: 8, borderTop: `0.5px solid ${C.border}` }}>
+          <div style={{ fontSize: 10.5, color: C.textMuted }}>
+            {f.latest?.dayNum ? <>Day {f.latest.dayNum}: <b style={{ color: f.latest.ppd != null ? ppdC(f.latest.ppd, red) : C.textFaint }}>{f.latest.ppd != null ? f.latest.ppd.toFixed(2) : '—'}</b> · census {f.latest.census ?? '—'}</> : 'No data yet'}
+          </div>
+          <span style={{ fontSize: 11, color: C.blue, fontWeight: 600 }}>Open →</span>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div style={{ minHeight: '100vh', background: C.bg, fontFamily: "'IBM Plex Sans',sans-serif" }}>
 
@@ -399,6 +445,17 @@ export default function Home() {
       {/* ── Pre-auth: facility selection screen ── */}
       {!authed && (
         <div style={{ maxWidth: 860, margin: '0 auto', padding: '28px 24px' }}>
+
+          {/* Public PPD dashboard — no login required */}
+          {dash.length > 0 && (
+            <div style={{ marginBottom: 22 }}>
+              <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase' as const, color: C.textFaint, marginBottom: 12 }}>Current cycle — nursing PPD</div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: 12 }}>
+                {dash.map(f => <DashCard key={f.id} f={f} selected={selectedFacility?.id === f.id} onOpen={() => handleSelectFacility(f)} />)}
+              </div>
+            </div>
+          )}
+
           <div style={{ background: C.white, border: `0.5px solid ${C.borderMid}`, borderRadius: 12, overflow: 'hidden' }}>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.5fr' }}>
 

@@ -1,7 +1,7 @@
 'use client'
 import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
-import { ALL_DEPARTMENTS } from '@/lib/departments'
+import { ALL_DEPARTMENTS, CATEGORIES, DEFAULT_ABSORB } from '@/lib/departments'
 
 const C = {
   bg: '#F7F5EE', bgStrip: '#F1EFE8', white: '#fff',
@@ -38,21 +38,33 @@ export default function AdminPage() {
     fetch('/api/facilities').then(r => r.json()).then(j => { if (j.facilities) setFacilities(j.facilities) })
   }, [authed])
 
+  // Load config and merge with the known tag set so newly added tags appear
+  // (defaulting to included, their default category + absorb target).
   useEffect(() => {
     if (!selected) return
-    supabase.from('facility_departments').select('*').eq('facility_id', selected.id).then(({ data }) => { if (data) setDepts(data) })
+    supabase.from('facility_departments').select('*').eq('facility_id', selected.id).then(({ data }) => {
+      const rows = (data ?? []) as any[]
+      const byName = new Map(rows.map(r => [r.cc2_name, r]))
+      const merged = rows.map(r => ({ ...r, absorb_into: r.absorb_into ?? null }))
+      for (const d of ALL_DEPARTMENTS) {
+        if (!byName.has(d.cc2_name)) {
+          merged.push({ id: null, facility_id: selected.id, cc1_group: d.cc1_group, cc2_name: d.cc2_name, included: true, absorb_into: DEFAULT_ABSORB[d.cc2_name] ?? null })
+        }
+      }
+      setDepts(merged)
+      setSaved(false)
+    })
   }, [selected])
 
-  function toggleDept(cc2_name: string) {
-    setDepts(prev => prev.map(d => d.cc2_name === cc2_name ? { ...d, included: !d.included } : d))
+  function updateDept(cc2_name: string, patch: any) {
+    setDepts(prev => prev.map(d => d.cc2_name === cc2_name ? { ...d, ...patch } : d))
     setSaved(false)
   }
 
   async function saveDepts() {
     setSaving(true)
-    for (const d of depts) {
-      await supabase.from('facility_departments').update({ included: d.included }).eq('id', d.id)
-    }
+    const rows = depts.map(d => ({ facility_id: d.facility_id, cc1_group: d.cc1_group, cc2_name: d.cc2_name, included: d.included, absorb_into: d.absorb_into }))
+    await supabase.from('facility_departments').upsert(rows, { onConflict: 'facility_id,cc2_name' })
     setSaving(false)
     setSaved(true)
   }
@@ -67,6 +79,7 @@ export default function AdminPage() {
   const labelStyle: React.CSSProperties = { fontSize: 11, fontWeight: 600, letterSpacing: '0.07em', textTransform: 'uppercase', color: C.textMuted, marginBottom: 6, display: 'block' }
   const inputStyle: React.CSSProperties = { width: '100%', border: `0.5px solid ${C.borderMid}`, borderRadius: 6, padding: '8px 10px', fontSize: 13, fontFamily: "'IBM Plex Sans',sans-serif", outline: 'none', background: '#FAFAF8', color: C.text }
   const btnPrimary: React.CSSProperties = { padding: '9px 20px', border: 'none', borderRadius: 6, fontSize: 13, fontWeight: 600, color: '#fff', background: C.blue, cursor: 'pointer', fontFamily: "'IBM Plex Sans',sans-serif" }
+  const selectStyle: React.CSSProperties = { border: `0.5px solid ${C.borderMid}`, borderRadius: 5, padding: '4px 6px', fontSize: 12, fontFamily: "'IBM Plex Sans',sans-serif", background: '#FAFAF8', color: C.text }
 
   const TopBar = () => (
     <div style={{ background: C.white, borderBottom: `0.5px solid ${C.border}`, padding: '0 28px', height: 48, display: 'flex', alignItems: 'center', justifyContent: 'space-between', position: 'sticky' as const, top: 0, zIndex: 10 }}>
@@ -98,7 +111,7 @@ export default function AdminPage() {
     </div>
   )
 
-  const groups = [...new Set(ALL_DEPARTMENTS.map(d => d.cc1_group))]
+  const targetOptions = depts.filter(d => d.included).map(d => d.cc2_name).sort()
 
   return (
     <div style={{ minHeight: '100vh', background: C.bg, fontFamily: "'IBM Plex Sans',sans-serif" }}>
@@ -133,25 +146,36 @@ export default function AdminPage() {
             </div>
 
             <div style={card}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-                <div style={{ fontSize: 14, fontWeight: 500, color: C.text }}>Active departments</div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                <div style={{ fontSize: 14, fontWeight: 500, color: C.text }}>Active departments &amp; mapping</div>
                 <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
                   {saved && <span style={{ fontSize: 12, color: C.green }}>✓ Saved</span>}
                   <button onClick={saveDepts} disabled={saving} style={btnPrimary}>{saving ? 'Saving…' : 'Save changes'}</button>
                 </div>
               </div>
-              {groups.map(group => {
-                const groupDepts = depts.filter(d => d.cc1_group === group)
+              <div style={{ fontSize: 11, color: C.textFaint, marginBottom: 16, lineHeight: 1.6 }}>
+                Un-check to exclude a tag from reports entirely. <b>Category</b> moves it to another section.
+                <b> Absorb into</b> folds its hours into another tag&apos;s line (it no longer shows separately).
+              </div>
+              {CATEGORIES.map(group => {
+                const groupDepts = depts.filter(d => d.cc1_group === group).sort((a, b) => a.cc2_name.localeCompare(b.cc2_name))
                 if (!groupDepts.length) return null
                 return (
-                  <div key={group} style={{ marginBottom: 16 }}>
+                  <div key={group} style={{ marginBottom: 18 }}>
                     <div style={{ fontSize: 10, fontWeight: 600, textTransform: 'uppercase' as const, letterSpacing: '0.07em', color: C.textFaint, marginBottom: 8 }}>{group}</div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                       {groupDepts.map(d => (
-                        <label key={d.cc2_name} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: d.included ? C.blueLight : C.bgStrip, border: `0.5px solid ${d.included ? '#378ADD' : C.borderMid}`, color: d.included ? C.blue : C.textMuted, transition: 'all 0.1s' }}>
-                          <input type="checkbox" checked={d.included} onChange={() => toggleDept(d.cc2_name)} style={{ accentColor: C.blue }} />
-                          {d.cc2_name}
-                        </label>
+                        <div key={d.cc2_name} style={{ display: 'grid', gridTemplateColumns: '20px 1fr 150px 190px', alignItems: 'center', gap: 10, padding: '5px 8px', borderRadius: 6, background: d.included ? C.white : C.bgStrip, border: `0.5px solid ${C.borderMid}`, opacity: d.included ? 1 : 0.6 }}>
+                          <input type="checkbox" checked={d.included} onChange={() => updateDept(d.cc2_name, { included: !d.included })} style={{ accentColor: C.blue }} />
+                          <span style={{ fontSize: 13, color: d.absorb_into ? C.textMuted : C.text, textDecoration: d.absorb_into ? 'line-through' : 'none' }}>{d.cc2_name}</span>
+                          <select value={d.cc1_group} onChange={e => updateDept(d.cc2_name, { cc1_group: e.target.value })} disabled={!d.included} style={selectStyle}>
+                            {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+                          </select>
+                          <select value={d.absorb_into ?? ''} onChange={e => updateDept(d.cc2_name, { absorb_into: e.target.value || null })} disabled={!d.included} style={selectStyle}>
+                            <option value="">— own row —</option>
+                            {targetOptions.filter(t => t !== d.cc2_name).map(t => <option key={t} value={t}>absorb into {t}</option>)}
+                          </select>
+                        </div>
                       ))}
                     </div>
                   </div>
