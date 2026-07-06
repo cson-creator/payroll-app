@@ -90,11 +90,24 @@ export default function Home() {
   const [clearingDay, setClearingDay] = useState<string | null>(null)
 
   const reportRef = useRef<HTMLDivElement>(null)
+  const previewBoxRef = useRef<HTMLDivElement>(null)
+  const [previewScale, setPreviewScale] = useState(1)
 
   useEffect(() => {
     fetch('/api/facilities').then(r => r.json()).then(j => { if (j.facilities) setFacilities(j.facilities) })
     fetch('/api/dashboard').then(r => r.json()).then(j => { if (j.facilities) setDash(j.facilities) }).catch(() => {})
   }, [])
+
+  // Scale the landscape preview (1100px wide) to fit its container.
+  useEffect(() => {
+    function fit() {
+      const w = previewBoxRef.current?.clientWidth
+      if (w) setPreviewScale(Math.min(1, w / 1100))
+    }
+    fit()
+    window.addEventListener('resize', fit)
+    return () => window.removeEventListener('resize', fit)
+  }, [reportData])
 
   useEffect(() => {
     if (!selectedFacility || !authed || !censusDate) return
@@ -229,17 +242,25 @@ export default function Home() {
 
   // ── Two-page landscape PDF (captures #page-1 and #page-2 separately) ──
   async function generatePDF(): Promise<string> {
-    const pdf = new jsPDF({ orientation: 'landscape', unit: 'px', format: [1100, 850] })
-    const ids = ['page-1', 'page-2']
-    for (let i = 0; i < ids.length; i++) {
-      const el = document.getElementById(ids[i])
-      if (!el) continue
-      const canvas = await html2canvas(el, { scale: 2, useCORS: true, logging: false })
-      const img = canvas.toDataURL('image/png')
-      if (i > 0) pdf.addPage([1100, 850], 'landscape')
-      pdf.addImage(img, 'PNG', 0, 0, 1100, 850)
+    // Neutralize the on-screen preview scaling so capture is full 1:1 resolution.
+    const wrap = reportRef.current
+    const prevTransform = wrap?.style.transform ?? ''
+    if (wrap) wrap.style.transform = 'none'
+    try {
+      const pdf = new jsPDF({ orientation: 'landscape', unit: 'px', format: [1100, 850] })
+      const ids = ['page-1', 'page-2']
+      for (let i = 0; i < ids.length; i++) {
+        const el = document.getElementById(ids[i])
+        if (!el) continue
+        const canvas = await html2canvas(el, { scale: 2, useCORS: true, logging: false })
+        const img = canvas.toDataURL('image/png')
+        if (i > 0) pdf.addPage([1100, 850], 'landscape')
+        pdf.addImage(img, 'PNG', 0, 0, 1100, 850)
+      }
+      return pdf.output('datauristring').split(',')[1]
+    } finally {
+      if (wrap) wrap.style.transform = prevTransform
     }
-    return pdf.output('datauristring').split(',')[1]
   }
 
   async function handleGeneratePDF() {
@@ -762,9 +783,11 @@ export default function Home() {
                   {sendingEmail ? 'Sending…' : '✉ Generate & Send'}
                 </button>
               </div>
-              <div style={{ border: `0.5px solid ${C.border}`, borderRadius: 10, overflow: 'hidden', background: '#FAFAF8' }}>
-                <div ref={reportRef}>
-                  <ReportPreview data={reportData} reportId="report-root" />
+              <div ref={previewBoxRef} style={{ border: `0.5px solid ${C.border}`, borderRadius: 10, overflow: 'hidden', background: '#FAFAF8' }}>
+                <div style={{ height: 1724 * previewScale, overflow: 'hidden' }}>
+                  <div ref={reportRef} style={{ width: 1100, transform: `scale(${previewScale})`, transformOrigin: 'top left' }}>
+                    <ReportPreview data={reportData} reportId="report-root" />
+                  </div>
                 </div>
               </div>
             </>
