@@ -61,6 +61,7 @@ export const ALL_DEPARTMENTS: { cc1_group: string; cc2_name: string }[] = [
   { cc1_group: 'Administration', cc2_name: 'Business Office' },
   { cc1_group: 'Administration', cc2_name: 'Purchasing' },
   { cc1_group: 'Administration', cc2_name: 'Human Resources' },
+  { cc1_group: 'Administration', cc2_name: 'Medical Records' },
   // Activities
   { cc1_group: 'Activities', cc2_name: 'Activity Director' },
   { cc1_group: 'Activities', cc2_name: 'Activities' },
