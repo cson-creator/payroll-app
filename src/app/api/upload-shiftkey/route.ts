@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import * as XLSX from 'xlsx'
 import { SHIFTKEY_SPECIALTY_MAP } from '@/lib/departments'
+import { isEditableDate } from '@/lib/cycle'
 import { format, parse } from 'date-fns'
 
 export async function POST(req: NextRequest) {
@@ -20,6 +21,14 @@ export async function POST(req: NextRequest) {
     if (!Array.isArray(selectedDates) || selectedDates.length === 0) throw new Error()
   } catch {
     return NextResponse.json({ error: 'Invalid selectedDates' }, { status: 400 })
+  }
+
+  const closedDates = selectedDates.filter(d => !isEditableDate(d))
+  if (closedDates.length > 0) {
+    return NextResponse.json(
+      { error: `These dates are in a closed (read-only) payroll cycle and cannot be edited: ${closedDates.sort().join(', ')}.` },
+      { status: 403 }
+    )
   }
 
   const allowedSet = new Set(selectedDates)

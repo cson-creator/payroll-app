@@ -20,6 +20,41 @@ export default function AdminPage() {
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
 
+  // ── Excel PPD export (date range, up to 2 years back) ──
+  const localISO = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const now = new Date()
+  const todayISO = localISO(now)
+  const minExportISO = localISO(new Date(now.getFullYear() - 2, now.getMonth(), now.getDate()))
+  const [exportStart, setExportStart] = useState(localISO(new Date(now.getFullYear(), now.getMonth() - 3, now.getDate())))
+  const [exportEnd, setExportEnd] = useState(todayISO)
+  const [exporting, setExporting] = useState(false)
+  const [exportMsg, setExportMsg] = useState('')
+
+  async function handleExport() {
+    setExporting(true)
+    setExportMsg('')
+    try {
+      const res = await fetch(`/api/export-ppd?facilityId=${selected.id}&start=${exportStart}&end=${exportEnd}`)
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}))
+        setExportMsg(j.error || 'Export failed')
+        setExporting(false)
+        return
+      }
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${selected.name.replace(/\s+/g, '_')}_PPD_${exportStart}_to_${exportEnd}.xlsx`
+      a.click()
+      URL.revokeObjectURL(url)
+      setExportMsg('✓ Downloaded')
+    } catch {
+      setExportMsg('Export failed')
+    }
+    setExporting(false)
+  }
+
   async function handleAuth() {
     setAuthErr('')
     try {
@@ -137,6 +172,28 @@ export default function AdminPage() {
               <div style={{ display: 'flex', gap: 10 }}>
                 <input defaultValue={selected.email_contacts?.join(', ')} id="contacts-input" style={inputStyle} placeholder="email1@example.com, email2@example.com" />
                 <button onClick={() => saveContacts((document.getElementById('contacts-input') as HTMLInputElement).value)} style={{ ...btnPrimary, whiteSpace: 'nowrap' }}>Save</button>
+              </div>
+            </div>
+
+            <div style={card}>
+              <div style={{ fontSize: 14, fontWeight: 500, color: C.text, marginBottom: 4 }}>Export payroll PPD (Excel)</div>
+              <div style={{ fontSize: 11, color: C.textFaint, marginBottom: 14, lineHeight: 1.6 }}>
+                Download per-day PPD and hours for <b>{selected.name}</b> over a date range (up to 2 years back).
+                The workbook has two sheets — <b>PPD by Day</b> and <b>Hours by Day</b>. Days with no data are omitted.
+              </div>
+              <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+                <div>
+                  <label style={labelStyle}>Start date</label>
+                  <input type="date" value={exportStart} min={minExportISO} max={exportEnd} onChange={e => setExportStart(e.target.value)} style={{ ...inputStyle, width: 170 }} />
+                </div>
+                <div>
+                  <label style={labelStyle}>End date</label>
+                  <input type="date" value={exportEnd} min={exportStart} max={todayISO} onChange={e => setExportEnd(e.target.value)} style={{ ...inputStyle, width: 170 }} />
+                </div>
+                <button onClick={handleExport} disabled={exporting} style={{ ...btnPrimary, whiteSpace: 'nowrap', opacity: exporting ? 0.6 : 1 }}>
+                  {exporting ? 'Exporting…' : '↓ Export Excel'}
+                </button>
+                {exportMsg && <span style={{ fontSize: 12, color: exportMsg.startsWith('✓') ? C.green : '#A32D2D' }}>{exportMsg}</span>}
               </div>
             </div>
 

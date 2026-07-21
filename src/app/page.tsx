@@ -1,7 +1,7 @@
 'use client'
 import { useState, useEffect, useRef } from 'react'
 import { supabase } from '@/lib/supabase'
-import { getCycleForDate, getCycleDates, shortDate, dowLabel } from '@/lib/cycle'
+import { getCycleForDate, getCycleDates, shortDate, dowLabel, parseLocalNoon, cycleOffsetFromToday } from '@/lib/cycle'
 import { ReportPreview } from '@/components/ReportPreview'
 import { UploadZone } from '@/components/UploadZone'
 import { ReportData } from '@/types'
@@ -51,13 +51,29 @@ export default function Home() {
   const [authed, setAuthed] = useState(false)
   const [authError, setAuthError] = useState('')
 
-  const { cycleStart, cycleEnd, dayNum } = getCycleForDate()
+  const yesterday = format(addDays(new Date(), -1), 'yyyy-MM-dd')
+  const todayStr = format(new Date(), 'yyyy-MM-dd')
+  const [uploadDate, setUploadDate] = useState(yesterday)
+
+  // Today's cycle — drives the pre-auth dashboard strip and the "current cycle" comparison.
+  const todayCyc = getCycleForDate()
+  const todayCycleStartStr = format(todayCyc.cycleStart, 'yyyy-MM-dd')
+  const todayCycleEndStr = format(todayCyc.cycleEnd, 'yyyy-MM-dd')
+  const todayDayNum = todayCyc.dayNum
+  const cycleProgress = Math.round((todayDayNum / 14) * 100)
+
+  // Working cycle — the cycle containing the working/focus date the operator is on.
+  const { cycleStart, cycleEnd } = getCycleForDate(uploadDate)
   const cycleStartStr = format(cycleStart, 'yyyy-MM-dd')
   const cycleEndStr = format(cycleEnd, 'yyyy-MM-dd')
-  const cycleProgress = Math.round((dayNum / 14) * 100)
 
-  const yesterday = format(addDays(new Date(), -1), 'yyyy-MM-dd')
-  const [uploadDate, setUploadDate] = useState(yesterday)
+  // Editable window = current cycle + immediately previous cycle. Older = read-only.
+  const cycleOffset = cycleOffsetFromToday(uploadDate)
+  const isCurrentCycle = cycleOffset === 0
+  const isPrevCycle = cycleOffset === -1
+  const canEdit = cycleOffset === 0 || cycleOffset === -1
+  const isReadOnly = !canEdit
+  const workingDateMax = isCurrentCycle ? todayStr : cycleEndStr
 
   const [empeonStatus, setEmpeonStatus] = useState<UploadStatus>('idle')
   const [empeonMsg, setEmpeonMsg] = useState('')
@@ -120,6 +136,12 @@ export default function Home() {
       .then(({ data }) => { if (data) setCensus(String(data.census)) })
   }, [selectedFacility, authed, censusDate])
 
+  // Reload the cycle-history panel whenever the working cycle changes while it's open.
+  useEffect(() => {
+    if (showHistory && authed && selectedFacility) loadHistory()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uploadDate, showHistory, authed, selectedFacility])
+
   function handleSelectFacility(fac: any) {
     setSelectedFacility(fac)
     setAuthed(false)
@@ -149,6 +171,17 @@ export default function Home() {
     setCensusSaved(false)
     setReportData(null)
   }
+
+  // ── Cycle navigation (shifts the working date by ±14 days) ──
+  // Never land on a future working day — clamp forward steps to today.
+  function shiftCycle(deltaCycles: number) {
+    const target = format(addDays(parseLocalNoon(uploadDate), deltaCycles * 14), 'yyyy-MM-dd')
+    handleDateChange(target > todayStr ? todayStr : target)
+  }
+  const prevCycle = () => shiftCycle(-1)
+  const nextCycle = () => { if (!isCurrentCycle) shiftCycle(1) }
+  // Jump back to the current cycle — land on yesterday when it's in the current cycle, else today.
+  const jumpToCurrent = () => handleDateChange(cycleOffsetFromToday(yesterday) === 0 ? yesterday : todayStr)
 
   // ── Empeon upload ────────────────────────────────────
   async function handleEmpeonUpload(file: File) {
@@ -489,16 +522,16 @@ export default function Home() {
                 <div style={{ background: C.bluePale, border: `0.5px solid ${C.blueMid}`, borderRadius: 10, padding: '16px 18px' }}>
                   <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase' as const, color: C.blue, marginBottom: 10 }}>Active payroll cycle</div>
                   <div style={{ fontSize: 14, fontWeight: 500, color: C.blueDark, marginBottom: 2 }}>
-                    {shortDate(cycleStartStr)} – {shortDate(cycleEndStr)}, {new Date().getFullYear()}
+                    {shortDate(todayCycleStartStr)} – {shortDate(todayCycleEndStr)}, {new Date().getFullYear()}
                   </div>
-                  <div style={{ fontSize: 11, color: C.blueAccent, marginBottom: 12 }}>Day {dayNum} of 14</div>
+                  <div style={{ fontSize: 11, color: C.blueAccent, marginBottom: 12 }}>Day {todayDayNum} of 14</div>
                   <div style={{ height: 4, background: C.blueMid, borderRadius: 2, overflow: 'hidden' }}>
                     <div style={{ width: `${cycleProgress}%`, height: '100%', background: C.blue, borderRadius: 2 }} />
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6 }}>
-                    <div style={{ fontSize: 10, color: C.blueAccent }}>{shortDate(cycleStartStr)}</div>
-                    <div style={{ fontSize: 10, color: C.blue, fontWeight: 500 }}>{dayNum - 1} days complete</div>
-                    <div style={{ fontSize: 10, color: C.blueAccent }}>{shortDate(cycleEndStr)}</div>
+                    <div style={{ fontSize: 10, color: C.blueAccent }}>{shortDate(todayCycleStartStr)}</div>
+                    <div style={{ fontSize: 10, color: C.blue, fontWeight: 500 }}>{todayDayNum - 1} days complete</div>
+                    <div style={{ fontSize: 10, color: C.blueAccent }}>{shortDate(todayCycleEndStr)}</div>
                   </div>
                 </div>
               </div>
@@ -563,14 +596,8 @@ export default function Home() {
         <div style={{ maxWidth: 900, margin: '0 auto', padding: '24px 24px' }}>
 
           {/* Facility header */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <div style={{ fontSize: 15, fontWeight: 500, color: C.text }}>{selectedFacility.name}</div>
-              <div style={{ fontSize: 11, color: C.textFaint }}>·</div>
-              <div style={{ fontSize: 11, color: C.textFaint }}>
-                Cycle {shortDate(cycleStartStr)} – {shortDate(cycleEndStr)} &nbsp;·&nbsp; Day {dayNum} of 14
-              </div>
-            </div>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+            <div style={{ fontSize: 15, fontWeight: 500, color: C.text }}>{selectedFacility.name}</div>
             <button
               onClick={() => { setAuthed(false); setSelectedFacility(null); setPasscode(''); setReportData(null) }}
               style={{ fontSize: 12, color: C.textMuted, background: 'none', border: 'none', cursor: 'pointer', fontFamily: "'IBM Plex Sans',sans-serif" }}
@@ -579,12 +606,49 @@ export default function Home() {
             </button>
           </div>
 
-          {/* Upload card */}
+          {/* Cycle navigation */}
+          <div style={{ ...card, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <button onClick={prevCycle} style={btnSecondary()}>◀ Prev cycle</button>
+              <div style={{ textAlign: 'center', minWidth: 150, padding: '0 4px' }}>
+                <div style={{ fontSize: 13, fontWeight: 600, color: C.text }}>{shortDate(cycleStartStr)} – {shortDate(cycleEndStr)}</div>
+                <div style={{ fontSize: 11, color: C.textMuted }}>14-day cycle</div>
+              </div>
+              <button onClick={nextCycle} disabled={isCurrentCycle} style={{ ...btnSecondary(), opacity: isCurrentCycle ? 0.4 : 1, cursor: isCurrentCycle ? 'default' : 'pointer' }}>Next cycle ▶</button>
+              {!isCurrentCycle && <button onClick={jumpToCurrent} style={btnSmall()}>↻ Current</button>}
+            </div>
+            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 14 }}>
+              <div>
+                <label style={labelStyle}>Working day</label>
+                <input type="date" value={uploadDate} min={cycleStartStr} max={workingDateMax} onChange={e => handleDateChange(e.target.value)} style={{ ...inputStyle, width: 160 }} />
+              </div>
+              <div style={{
+                fontSize: 11, fontWeight: 600, padding: '5px 11px', borderRadius: 5, whiteSpace: 'nowrap', marginBottom: 1,
+                color: isCurrentCycle ? C.blue : isPrevCycle ? C.green : C.textMuted,
+                background: isCurrentCycle ? C.blueLight : isPrevCycle ? C.greenLight : C.bgStrip,
+              }}>
+                {isCurrentCycle ? 'Current cycle' : isPrevCycle ? 'Previous cycle · editable' : '🔒 Historical · read-only'}
+              </div>
+            </div>
+          </div>
+
+          {/* Read-only notice (historical cycles) */}
+          {isReadOnly && (
+            <div style={{ ...card, display: 'flex', alignItems: 'flex-start', gap: 10, background: C.bgStrip }}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={C.textMuted} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" style={{ marginTop: 1, flexShrink: 0 }}>
+                <rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />
+              </svg>
+              <div style={{ fontSize: 12.5, color: C.textSoft, lineHeight: 1.6 }}>
+                <b>This cycle is closed for editing.</b> You can review its history and export the payroll report, but uploads and census entry are disabled. To modify data, switch to the current or previous cycle.
+              </div>
+            </div>
+          )}
+
+          {/* Upload card (editable cycles only) */}
+          {canEdit && (
           <div style={card}>
-            <div style={{ fontSize: 14, fontWeight: 500, color: C.text, marginBottom: 16 }}>Upload data</div>
-            <div style={{ marginBottom: 14 }}>
-              <label style={labelStyle}>Report date</label>
-              <input type="date" value={uploadDate} onChange={e => handleDateChange(e.target.value)} style={{ ...inputStyle, width: 180 }} />
+            <div style={{ fontSize: 14, fontWeight: 500, color: C.text, marginBottom: 16 }}>
+              Upload data <span style={{ fontSize: 12, fontWeight: 400, color: C.textMuted }}>for {uploadDate}{isPrevCycle ? ' · previous cycle' : ''}</span>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>
               <UploadZone label="Empeon CSV" accept=".csv" onFile={handleEmpeonUpload} status={empeonStatus} message={empeonMsg} />
@@ -663,15 +727,16 @@ export default function Home() {
               </div>
             </div>
           </div>
+          )}
 
           {/* Cycle history */}
           <div style={card}>
             <button
-              onClick={() => { setShowHistory(h => !h); if (!showHistory) loadHistory() }}
+              onClick={() => setShowHistory(h => !h)}
               style={{ background: 'none', border: 'none', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', padding: 0, fontFamily: "'IBM Plex Sans',sans-serif" }}
             >
               <div style={{ fontSize: 14, fontWeight: 500, color: C.text }}>Cycle history</div>
-              <div style={{ fontSize: 12, color: C.textMuted }}>{showHistory ? '▲ Hide' : '▼ View & edit'}</div>
+              <div style={{ fontSize: 12, color: C.textMuted }}>{showHistory ? '▲ Hide' : canEdit ? '▼ View & edit' : '▼ View'}</div>
             </button>
 
             {showHistory && (
@@ -714,8 +779,8 @@ export default function Home() {
                                 </div>
                               ) : (
                                 <button
-                                  onClick={() => { if (!isFuture) { setEditingCensus(day.date); setEditingCensusVal(day.census !== null ? String(day.census) : '') } }}
-                                  style={{ background: 'none', border: 'none', cursor: isFuture ? 'default' : 'pointer', fontSize: 13, fontFamily: "'IBM Plex Sans',sans-serif", color: day.census !== null ? C.textSoft : C.borderMid, padding: '2px 6px', borderRadius: 3 }}
+                                  onClick={() => { if (canEdit && !isFuture) { setEditingCensus(day.date); setEditingCensusVal(day.census !== null ? String(day.census) : '') } }}
+                                  style={{ background: 'none', border: 'none', cursor: canEdit && !isFuture ? 'pointer' : 'default', fontSize: 13, fontFamily: "'IBM Plex Sans',sans-serif", color: day.census !== null ? C.textSoft : C.borderMid, padding: '2px 6px', borderRadius: 3 }}
                                 >
                                   {day.census !== null ? day.census : '—'}
                                 </button>
@@ -728,7 +793,7 @@ export default function Home() {
                               {day.shiftkeyRows > 0 ? `${day.shiftkeyRows} rows` : '—'}
                             </td>
                             <td style={{ padding: '7px 10px', borderBottom: `0.5px solid ${C.border}`, textAlign: 'center' }}>
-                              {!isFuture && hasData && (
+                              {canEdit && !isFuture && hasData && (
                                 <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
                                   {(day.empeonDepts > 0 || day.shiftkeyRows > 0) && (
                                     <button
@@ -752,7 +817,9 @@ export default function Home() {
                   </table>
                 )}
                 <div style={{ marginTop: 10, fontSize: 11, color: C.textFaint }}>
-                  Click a census value to edit. "Clear uploads" removes hours but keeps census. "Clear all" removes everything.
+                  {canEdit
+                    ? 'Click a census value to edit. "Clear uploads" removes hours but keeps census. "Clear all" removes everything.'
+                    : 'This is a historical cycle — view only. Switch to the current or previous cycle to edit data.'}
                 </div>
               </div>
             )}

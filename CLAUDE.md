@@ -28,9 +28,13 @@ Admin passcode is the **server-only** env var `ADMIN_PASSCODE` (not `NEXT_PUBLIC
 
 ## Payroll Cycle Logic
 
-Fixed 14-day biweekly cycle. The report compiles the cycle that contains a **working date** (the focus day), which **defaults to yesterday** — the operator typically builds yesterday's report today. The home page has **◀ Prev / Next ▶ cycle navigation** (shifts the working date by ±14 days) plus a date input for fine control, so a cycle that has just rolled over can still be edited (e.g. finishing day 14 of the prior cycle). A "Past cycle" badge shows when the working date isn't in today's cycle.
+Fixed 14-day biweekly cycle. The report compiles the cycle that contains a **working date** (the focus day), which **defaults to yesterday** — the operator typically builds yesterday's report today. The authenticated workspace has a **cycle-navigation bar** — **◀ Prev cycle / Next cycle ▶** (shift the working date by ±14 days, forward steps clamp to today so the working day is never in the future), a **↻ Current** shortcut, plus a **Working day** date input bounded to the working cycle (`min=cycleStart`, `max=today` on the current cycle else `cycleEnd`). The Empeon upload, census, PDF/email, history panel, and cycle context all key off this one working date.
 
-`buildReportData(facilityId, reportDate?)` computes the cycle from `reportDate` (defaults to today when omitted); `currentDay` highlights the focus day. The home page passes the working date as `reportDate`, and the Empeon upload, census, and PDF/email all key off the same working date.
+**Editability window (read-only historical cycles):** editing is allowed only on the **current cycle** and the **immediately previous cycle** (`cycleOffsetFromToday(uploadDate)` returns `0` or `-1`). Older cycles are **read-only** — the operator can navigate to them, view the cycle-history panel, and compile/view/export/email the report, but the upload card, census entry, inline census edit, and per-day clear actions are all hidden. A status badge shows **Current cycle** / **Previous cycle · editable** / **🔒 Historical · read-only**. `cycleOffsetFromToday(date)` lives in `cycle.ts`.
+
+**This is enforced both client-side (UI) and server-side.** The four write routes — `/api/upload-empeon`, `/api/upload-shiftkey`, `/api/save-census`, `/api/clear-day` — call `isEditableDate(date)` (`cycle.ts`) and return **403** for any date in a closed cycle (ShiftKey checks every selected date and names the offending ones). `isEditableDate` tolerates ~1 day of client/server timezone skew (server runs UTC; operators are US-local) by accepting a date if it qualifies against **either today or yesterday** as the reference day, so a legitimate previous-cycle edit is never blocked around a rollover.
+
+`buildReportData(facilityId, reportDate?)` computes the cycle from `reportDate` (defaults to today when omitted); `currentDay` highlights the focus day. The home page passes the working date as `reportDate`, and the Empeon upload, census, and PDF/email all key off the same working date. Note: the pre-auth home dashboard strip always shows **today's** cycle (`getCycleForDate()`), independent of the working date.
 
 **Anchor date: May 17, 2026** (confirmed known cycle start).
 
@@ -172,12 +176,23 @@ The `facility_departments.included` flag controls whether a department appears i
 - `/api/facility-auth` — POST `{facilityId, passcode}` → `{ok}`.
 - `/api/admin-auth` — POST `{passcode}` → `{ok}`, checked against `ADMIN_PASSCODE`.
 - `/api/dashboard` — public per-facility cycle summaries.
+- `/api/export-ppd` — GET `?facilityId&start&end` → streams an `.xlsx` (Content-Disposition attachment). Range capped at 2 years; 404 if no data in range. See **Excel PPD Export** below.
 
 **Optional DB hardening** (recommended, safe — no app code reads the passcode column via the anon key anymore):
 ```sql
 revoke select (passcode) on facilities from anon;
 ```
 This blocks a direct anon read of the column at the database level. Note: anon **writes** to `facilities`/`facility_departments` (Admin saves) still rely on permissive RLS — see Known Gaps.
+
+## Excel PPD Export
+
+Admin console (`/admin`) has an **"Export payroll PPD (Excel)"** card (under the selected facility): pick a **start/end date range** (inputs bounded to the last **2 years**, end capped at today) and download an `.xlsx`. Served by `GET /api/export-ppd` (SheetJS, `runtime = 'nodejs'`), which recomputes per-day values with the **same `computeDay` + `buildResolver`** the report uses — so exported numbers match the report and dashboard exactly.
+
+Workbook has two sheets:
+- **PPD by Day** — one row per day: Date, Day, Cycle Day (1–14), Census, then PPD for every metric (RN, LVN, RN/LVN agency, RN/LVN Combined, CMA, CMA agency, RN/LVN/CMA Combined, CNA, CNA agency, CNA+agency, Nursing Admin, All Nursing).
+- **Hours by Day** — Date, Day, Census, then reg/OT hours per direct-care role, Nursing Admin hrs, agency hours per role, Total OT, Total Agency, All Nursing hrs.
+
+**Days with no data are omitted** (the row set is the union of dates having any empeon/shiftkey/census rows in the range). PPD cells are blank when census is missing for that day. The export is **read-only** (GET, no cycle gating) and lives in Admin — no facility passcode needed once past the admin gate.
 
 ## Report Structure
 
@@ -239,7 +254,8 @@ Operator clicks Generate PDF
 
 - Waco facility staffing config is a copy of Chandler's. Needs its own confirmed structure.
 - Briarcliff and Waco CMS IDs are blank in the database. Add when available via Supabase Table Editor.
-- Prior-cycle editing is supported via the working-date / cycle navigation (Foundation B). Arbitrary far-back historical browsing beyond stepping cycle-by-cycle is still limited to picking a date.
+- Cycle navigation (Prev/Next/Current + bounded Working-day input) lets the operator step to any past cycle. Editing is limited to the **current + immediately previous** cycle; older cycles are **read-only view/export** (see Payroll Cycle Logic). Navigation is cycle-by-cycle (Prev/Next) plus a within-cycle date input — there is no free-form calendar jump to an arbitrary far-back cycle in one click.
+- Read-only gating is enforced on **both** the client UI and the write routes (403 via `isEditableDate`). The remaining permissive-RLS caveat below still applies (anon can technically write `facilities`/`facility_departments` via the Admin page).
 - **Empeon email auto-import (planned, deferred):** Idea — Empeon emails daily hours for all facilities to one inbox; a scheduled job (~11am) pulls each attachment and pre-loads it so the operator can skip the manual upload. Deferred pending: (1) the email/attachment must reliably identify **facility** and **data date** (Empeon CSVs currently carry neither in the parser), and (2) design should be **auto-stage → operator one-click confirms**, not fully unattended, since this is a payroll/compliance document. Census stays manual (not in Empeon). Prefer inbound-email webhook (Postmark/Mailgun) + Vercel Cron over IMAP polling.
 - The `facility_departments.included` flag can be toggled per facility in Admin, but there is no UI for editing CMS IDs, passcodes, or facility names — those require direct Supabase access.
 - Supabase RLS is permissive for **writes**: the Admin page saves `facilities` (contacts) and `facility_departments` (mapping) via the anon key, so anon can technically write those tables. Reads of the `passcode` column are closed off in app code (and can be closed at the DB with the `revoke select (passcode)` statement above). Full write hardening (move Admin saves to service-role routes gated by `/api/admin-auth`, tighten RLS) is deferred — fine for current team size.

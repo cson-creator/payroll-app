@@ -41,6 +41,34 @@ export function getCycleForDate(date?: Date | string): {
   return { cycleStart, cycleEnd, dayNum }
 }
 
+// Whole-cycle offset between the cycle containing `date` and today's cycle.
+// 0 = current cycle, -1 = immediately previous, < -1 = older/historical, > 0 = future.
+export function cycleOffsetFromToday(date?: Date | string): number {
+  const today = getCycleForDate()
+  const target = getCycleForDate(date)
+  return Math.round(differenceInDays(target.cycleStart, today.cycleStart) / 14)
+}
+
+// A date is editable only if it falls in the current cycle (offset 0) or the
+// immediately previous cycle (offset -1). Older/future cycles are read-only.
+// Shared by the client UI and the server-side write-route guards.
+//
+// `now` defaults to the runtime clock. On the server that clock is UTC, which can
+// sit ~1 day ahead of the operator's US-local date around a cycle rollover; to
+// avoid wrongly blocking a legitimate previous-cycle edit, a date is treated as
+// editable if it qualifies against either today OR yesterday as the reference day.
+export function isEditableDate(dateStr: string, now: Date = new Date()): boolean {
+  const noon = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12, 0, 0)
+  const target = getCycleForDate(dateStr)
+  const editableFor = (ref: Date) => {
+    const today = getCycleForDate(noon(ref))
+    const off = Math.round(differenceInDays(target.cycleStart, today.cycleStart) / 14)
+    return off === 0 || off === -1
+  }
+  const yesterday = new Date(now.getTime() - 86_400_000)
+  return editableFor(now) || editableFor(yesterday)
+}
+
 export function getCycleDates(cycleStart: Date): string[] {
   return Array.from({ length: 14 }, (_, i) =>
     format(addDays(cycleStart, i), 'yyyy-MM-dd')

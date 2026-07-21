@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
+import { isEditableDate } from '@/lib/cycle'
 import Papa from 'papaparse'
 
 export async function POST(req: NextRequest) {
@@ -10,6 +11,10 @@ export async function POST(req: NextRequest) {
 
   if (!file || !facilityId || !date) {
     return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
+  }
+
+  if (!isEditableDate(date)) {
+    return NextResponse.json({ error: 'That date is in a closed (read-only) payroll cycle and cannot be edited.' }, { status: 403 })
   }
 
   const text = await file.text()

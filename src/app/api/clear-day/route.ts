@@ -1,11 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
+import { isEditableDate } from '@/lib/cycle'
 
 export async function POST(req: NextRequest) {
   const { facilityId, date, clearCensus } = await req.json()
 
   if (!facilityId || !date) {
     return NextResponse.json({ error: 'Missing facilityId or date' }, { status: 400 })
+  }
+
+  if (!isEditableDate(date)) {
+    return NextResponse.json({ error: 'That date is in a closed (read-only) payroll cycle and cannot be cleared.' }, { status: 403 })
   }
 
   const errors: string[] = []
